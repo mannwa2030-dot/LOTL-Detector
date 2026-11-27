@@ -6,24 +6,25 @@ import json
 import time
 
 
-# -------------------------------
+# --------------------------------
 # Read text from Linux /proc
-# -------------------------------
+# --------------------------------
 
 def read_text(path):
     with open(path, "r", encoding="utf-8", errors="replace") as file:
         return file.read()
 
 
-# -------------------------------
+# --------------------------------
 # Read process start ticks
-# -------------------------------
+# --------------------------------
 
 def read_process_start_ticks(pid):
+
     stat = read_text(f"/proc/{pid}/stat")
 
-    # Process name is enclosed in parentheses.
-    # Find the last ')' to handle spaces in process names.
+    # Find the last closing bracket to handle spaces
+    # and parentheses in process names.
     closing_bracket = stat.rfind(")")
 
     if closing_bracket == -1:
@@ -35,11 +36,12 @@ def read_process_start_ticks(pid):
     return int(fields_after_name[19])
 
 
-# -------------------------------
+# --------------------------------
 # Read process status information
-# -------------------------------
+# --------------------------------
 
 def read_status(pid):
+
     status_text = read_text(f"/proc/{pid}/status")
 
     information = {}
@@ -47,24 +49,30 @@ def read_status(pid):
     for line in status_text.splitlines():
 
         if line.startswith("PPid:"):
-            information["parent_pid"] = int(line.split()[1])
+
+            values = line.split()
+
+            if len(values) >= 2:
+                information["parent_pid"] = int(values[1])
 
         elif line.startswith("Uid:"):
-            values = [int(x) for x in line.split()[1:]]
 
-            information["uids"] = {
-                "real": values[0],
-                "effective": values[1],
-                "saved": values[2],
-                "filesystem": values[3]
-            }
+            values = line.split()[1:]
+
+            if len(values) >= 4:
+                information["uids"] = {
+                    "real": int(values[0]),
+                    "effective": int(values[1]),
+                    "saved": int(values[2]),
+                    "filesystem": int(values[3])
+                }
 
     return information
 
 
-# -------------------------------
+# --------------------------------
 # Collect parent process
-# -------------------------------
+# --------------------------------
 
 def collect_parent(parent_pid):
 
@@ -72,48 +80,65 @@ def collect_parent(parent_pid):
 
     parent = {
         "pid": parent_pid,
+
         "identity": {
             "name": None
         },
+
         "execution": {
             "executable_path": None
         },
+
         "timing": {
             "start_ticks": None
         },
+
         "status": "complete",
         "errors": []
     }
 
+    # Collect parent process name
     try:
         parent["identity"]["name"] = read_text(
             f"{base}/comm"
         ).strip()
 
+    except (OSError, RuntimeError) as error:
+        parent["errors"].append(
+            f"Could not read parent name: {error}"
+        )
+
+    # Collect parent executable path
+    try:
         parent["execution"]["executable_path"] = os.readlink(
             f"{base}/exe"
         )
 
+    except (OSError, RuntimeError) as error:
+        parent["errors"].append(
+            f"Could not read parent executable: {error}"
+        )
+
+    # Collect parent start time
+    try:
         parent["timing"]["start_ticks"] = (
             read_process_start_ticks(parent_pid)
         )
 
-    except FileNotFoundError:
-        parent["status"] = "process_not_found"
+    except (OSError, RuntimeError, ValueError) as error:
         parent["errors"].append(
-            "Parent process was unavailable during collection"
+            f"Could not read parent start time: {error}"
         )
 
-    except (PermissionError, OSError, RuntimeError, ValueError) as error:
+    if parent["errors"]:
         parent["status"] = "partial"
-        parent["errors"].append(str(error))
 
     return parent
 
 
-# -------------------------------
+# --------------------------------
 # Collect main process
-# -------------------------------
+# --------------------------------
 
 def collect_process(pid):
 
@@ -122,6 +147,7 @@ def collect_process(pid):
     base = f"/proc/{pid}"
 
     record = {
+
         "identity": {
             "pid": pid,
             "name": None,
@@ -148,23 +174,49 @@ def collect_process(pid):
         }
     }
 
-    # Process name
-    record["identity"]["name"] = read_text(
-        f"{base}/comm"
-    ).strip()
+    metadata = record["collection_metadata"]
 
+    # --------------------------------
+    # Process name
+    # --------------------------------
+
+    try:
+        record["identity"]["name"] = read_text(
+            f"{base}/comm"
+        ).strip()
+
+    except (OSError, RuntimeError) as error:
+
+        metadata["status"] = "partial"
+
+        metadata["errors"].append(
+            f"Could not read process name: {error}"
+        )
+
+    # --------------------------------
     # Executable path
+    # --------------------------------
+
     try:
         record["execution"]["executable_path"] = os.readlink(
             f"{base}/exe"
         )
-    except (OSError, RuntimeError) as error:
-        record["collection_metadata"]["status"] = "partial"
-        record["collection_metadata"]["errors"].append(str(error))
 
+    except (OSError, RuntimeError) as error:
+
+        metadata["status"] = "partial"
+
+        metadata["errors"].append(
+            f"Could not read executable path: {error}"
+        )
+
+    # --------------------------------
     # Command-line arguments
+    # --------------------------------
+
     try:
-        cmdline = open(f"{base}/cmdline", "rb").read()
+        with open(f"{base}/cmdline", "rb") as file:
+            cmdline = file.read()
 
         record["execution"]["arguments"] = [
             arg.decode("utf-8", errors="replace")
@@ -173,40 +225,84 @@ def collect_process(pid):
         ]
 
     except (OSError, RuntimeError) as error:
-        record["collection_metadata"]["status"] = "partial"
-        record["collection_metadata"]["errors"].append(str(error))
 
+        metadata["status"] = "partial"
+
+        metadata["errors"].append(
+            f"Could not read command-line arguments: {error}"
+        )
+
+    # --------------------------------
     # Working directory
+    # --------------------------------
+
     try:
         record["execution"]["working_directory"] = os.readlink(
             f"{base}/cwd"
         )
 
     except (OSError, RuntimeError) as error:
-        record["collection_metadata"]["status"] = "partial"
-        record["collection_metadata"]["errors"].append(str(error))
 
-    # Process status, parent PID and user IDs
-    status_info = read_status(pid)
+        metadata["status"] = "partial"
 
-    record["relationships"]["parent_pid"] = (
-        status_info.get("parent_pid")
-    )
-
-    record["identity"]["uids"] = status_info.get("uids", {})
-
-    # Check process identity again
-    start_ticks_after = read_process_start_ticks(pid)
-
-    if start_ticks_before != start_ticks_after:
-        raise RuntimeError(
-            "Process identity changed during collection"
+        metadata["errors"].append(
+            f"Could not read working directory: {error}"
         )
 
-    # Collect immediate parent information
+    # --------------------------------
+    # Parent PID and user IDs
+    # --------------------------------
+
+    try:
+        status_info = read_status(pid)
+
+        record["relationships"]["parent_pid"] = (
+            status_info.get("parent_pid")
+        )
+
+        record["identity"]["uids"] = (
+            status_info.get("uids", {})
+        )
+
+    except (OSError, RuntimeError, ValueError) as error:
+
+        metadata["status"] = "partial"
+
+        metadata["errors"].append(
+            f"Could not read process status: {error}"
+        )
+
+    # --------------------------------
+    # Verify process identity
+    # --------------------------------
+
+    try:
+        start_ticks_after = read_process_start_ticks(pid)
+
+        if start_ticks_before != start_ticks_after:
+
+            metadata["status"] = "partial"
+
+            metadata["errors"].append(
+                "Process identity changed during collection"
+            )
+
+    except (OSError, RuntimeError, ValueError) as error:
+
+        metadata["status"] = "partial"
+
+        metadata["errors"].append(
+            f"Could not verify process identity: {error}"
+        )
+
+    # --------------------------------
+    # Collect parent information
+    # --------------------------------
+
     parent_pid = record["relationships"]["parent_pid"]
 
     if parent_pid and parent_pid != pid:
+
         record["relationships"]["parent"] = collect_parent(
             parent_pid
         )
@@ -214,21 +310,33 @@ def collect_process(pid):
     return record
 
 
-# -------------------------------
+# --------------------------------
 # Main program
-# -------------------------------
+# --------------------------------
 
 def main():
 
     if len(sys.argv) not in (6, 7):
+
         print(
             "Usage: process_collector.py PID EVENT_ID "
             "AUDIT_EVENT_ID EVENT_TYPE SOURCE [EVENT_TIMESTAMP]",
             file=sys.stderr
         )
+
         sys.exit(1)
 
-    pid = int(sys.argv[1])
+    # Validate PID
+    try:
+        pid = int(sys.argv[1])
+
+        if pid <= 0:
+            raise ValueError
+
+    except ValueError:
+
+        print("Error: Invalid PID", file=sys.stderr)
+        sys.exit(1)
 
     event_id = sys.argv[2]
     audit_event_id = sys.argv[3]
@@ -239,7 +347,9 @@ def main():
         sys.argv[6] if len(sys.argv) == 7 and sys.argv[6] else None
     )
 
+    # Collect process information
     try:
+
         record = collect_process(pid)
 
         record["event_timestamp"] = (
@@ -249,6 +359,7 @@ def main():
         )
 
     except FileNotFoundError:
+
         record = {
             "collection_metadata": {
                 "status": "process_not_found",
@@ -259,6 +370,7 @@ def main():
         }
 
     except PermissionError as error:
+
         record = {
             "collection_metadata": {
                 "status": "partial",
@@ -267,6 +379,7 @@ def main():
         }
 
     except (RuntimeError, OSError, ValueError) as error:
+
         record = {
             "collection_metadata": {
                 "status": "partial",
@@ -274,58 +387,24 @@ def main():
             }
         }
 
+    # Add event context
     record["event_context"] = {
+
         "event_id": event_id,
         "audit_event_id": audit_event_id,
         "event_type": event_type,
         "source": source
     }
 
-    print(json.dumps(record, indent=4, ensure_ascii=False))
+    # Output JSON
+    print(
+        json.dumps(
+            record,
+            indent=4,
+            ensure_ascii=False
+        )
+    )
 
 
 if __name__ == "__main__":
     main()
-     "timestamp": utc_now(),
-            "status": "complete",
-            "missing_attributes": [],
-            "errors": [],
-        },
-        "process": None,
-    }
-
-    try:
-        record["process"] = collect_process(pid)
-
-        if event_timestamp:
-            record["event_timestamp"] = event_timestamp
-
-    except FileNotFoundError:
-        record["collection_metadata"]["status"] = "process_not_found"
-        record["collection_metadata"]["errors"].append(
-            "Process was not available in /proc during collection"
-        )
-
-    except PermissionError:
-        record["collection_metadata"]["status"] = "partial"
-        record["collection_metadata"]["errors"].append(
-            "Permission denied while collecting process information"
-        )
-    except RuntimeError as error:
-        record["collection_metadata"]["status"] = "partial"
-        record["collection_metadata"]["errors"].append(
-            str(error)
-
-        )
-
-    except OSError as error:
-        record["collection_metadata"]["status"] = "partial"
-        record["collection_metadata"]["errors"].append(
-            str(error)
-        )
-
-    print(json.dumps(record, ensure_ascii=False))
-
-if __name__ == "__main__":
-    main()
-       
