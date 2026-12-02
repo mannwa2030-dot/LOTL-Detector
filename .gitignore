@@ -25,3 +25,5 @@ reports/*
 # IDE files
 .vscode/
 .idea/
+# Project backup files
+*.backup
