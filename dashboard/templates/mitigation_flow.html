@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>LOTL-Detector | Mitigation Flowchart</title>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 28px 16px 50px;
+            font-family: Arial, sans-serif;
+            background: #0f172a;
+            color: #e2e8f0;
+        }
+        main { max-width: 920px; margin: auto; }
+        h1 { text-align: center; margin-bottom: 8px; }
+        .subtitle { text-align: center; color: #94a3b8; margin-bottom: 28px; }
+        .step {
+            max-width: 680px;
+            margin: 12px auto;
+            padding: 18px;
+            text-align: center;
+            background: #1e293b;
+            border: 1px solid #475569;
+            border-radius: 12px;
+        }
+        .step h2 { font-size: 17px; margin: 0 0 8px; }
+        .step p { color: #cbd5e1; margin: 5px 0; line-height: 1.5; }
+        .arrow { text-align: center; color: #38bdf8; font-size: 26px; }
+        .safe { border-color: #16a34a; }
+        .decision { border-color: #d97706; }
+        .branches {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 12px;
+            margin: 16px 0;
+        }
+        .branch {
+            background: #1e293b;
+            border: 1px solid #475569;
+            border-radius: 12px;
+            padding: 16px 10px;
+            text-align: center;
+        }
+        .branch h3 { margin: 0 0 10px; }
+        .low { border-color: #16a34a; }
+        .medium { border-color: #d97706; }
+        .high { border-color: #dc6868; }
+        .notice {
+            max-width: 680px;
+            margin: 20px auto;
+            padding: 15px;
+            border: 1px solid #d97706;
+            border-radius: 10px;
+            background: #422006;
+            color: #fef3c7;
+            line-height: 1.5;
+        }
+        .back {
+            display: block;
+            width: fit-content;
+            margin: 28px auto 0;
+            padding: 11px 18px;
+            border-radius: 8px;
+            background: #2563eb;
+            color: white;
+            text-decoration: none;
+        }
+        @media (max-width: 650px) {
+            .branches { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+<main>
+    <h1>Incident Response & Mitigation</h1>
+    <p class="subtitle">LOTL-Detector — Incident handling workflow</p>
+
+    <section class="step">
+        <h2>1. Suspicious Activity Detected</h2>
+        <p>Receive event information from the monitoring and detection pipeline.</p>
+    </section>
+    <div class="arrow">↓</div>
+
+    <section class="step">
+        <h2>2. Detection & Risk Assessment</h2>
+        <p>Evaluate detection reason, severity, confidence and risk score.</p>
+    </section>
+    <div class="arrow">↓</div>
+
+    <section class="step safe">
+        <h2>3. Preserve Forensic Evidence</h2>
+        <p>Save event, process and available audit evidence.</p>
+        <p>Record evidence references and SHA-256 integrity information.</p>
+    </section>
+    <div class="arrow">↓</div>
+
+    <section class="step safe">
+        <h2>4. Verify Evidence & Create Incident</h2>
+        <p>Record verification results, incident details and event history.</p>
+    </section>
+    <div class="arrow">↓</div>
+
+    <section class="step decision">
+        <h2>5. Select Response According to Severity</h2>
+        <p>Follow the applicable response recommendation.</p>
+    </section>
+
+    <section class="branches">
+        <div class="branch low">
+            <h3>LOW</h3>
+            <p>Log event</p>
+            <p>Retain incident record</p>
+        </div>
+        <div class="branch medium">
+            <h3>MEDIUM</h3>
+            <p>Generate alert</p>
+            <p>Request investigation</p>
+        </div>
+        <div class="branch high">
+            <h3>HIGH</h3>
+            <p>Preserve evidence</p>
+            <p>Request administrator review</p>
+        </div>
+    </section>
+
+    <div class="arrow">↓</div>
+    <section class="step decision">
+        <h2>6. Administrator Approval Review</h2>
+        <p>Review the proposed containment or IP-blocking recommendation.</p>
+        <p>Record approval decisions and the responsible reviewer.</p>
+    </section>
+    <div class="arrow">↓</div>
+
+    <section class="step safe">
+        <h2>7. Record Mitigation Outcome</h2>
+        <p>Record the recommendation, approval status and audit history.</p>
+        <p>Current containment and IP-blocking modules operate in dry-run mode.</p>
+    </section>
+    <div class="arrow">↓</div>
+
+    <section class="step">
+        <h2>8. Generate Incident Report</h2>
+        <p>Include incident details, evidence index, verification results and timeline.</p>
+    </section>
+    <div class="arrow">↓</div>
+
+    <section class="step safe">
+        <h2>9. Review & Close Incident</h2>
+        <p>Review the report and update the incident status.</p>
+    </section>
+
+    <div class="notice">
+        <strong>Safety note:</strong> This workflow documents recommendations and approval
+        checkpoints. It does not itself terminate processes or modify firewall rules.
+    </div>
+
+    <a class="back" href="/">← Back to Dashboard</a>
+</main>
+</body>
+</html>
